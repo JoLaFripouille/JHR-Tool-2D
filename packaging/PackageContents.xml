@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage SchemaVersion="1.0" AppVersion="0.1.0" Name="JHR Tool 2D"
+    Description="Outils de dessin 2D pour AutoCAD et Advance Steel"
+    ProductCode="{8DF4D743-2B58-4876-A52A-C0B09E094815}" UpgradeCode="{7CC8D140-09A2-4A31-9C9B-4FB7F8B70D74}">
+  <CompanyDetails Name="JHR" />
+  <Components>
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R26.0" SeriesMax="R26.0" SupportPath="./Contents/Lisp" />
+    <ComponentEntry AppName="JHR.Tool2D.Ribbon" AppType=".Net" ModuleName="./Contents/Windows/Jhr.Tool2D.dll" LoadOnAutoCADStartup="True" />
+    <ComponentEntry AppName="JHR.Tool2D.Commands" ModuleName="./Contents/Lisp/JHR_Tool2D_Autoload.lsp" PerDocument="True" LoadOnAutoCADStartup="True" />
+  </Components>
+</ApplicationPackage>

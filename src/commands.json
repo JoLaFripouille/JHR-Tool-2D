@@ -1,0 +1,35 @@
+[
+  {
+    "label": "Crémaillère",
+    "command": "JHR_CREMAILLERE",
+    "file": "JHR_Cremaillere.lsp",
+    "description": "Tracer les marches, les volées béton et leurs paliers.",
+    "icon": "stairs"
+  },
+  {
+    "label": "Main courante",
+    "command": "JHR_MAIN_COURANTE",
+    "file": "JHR_Main_Courante.lsp",
+    "description": "Tracer une ou plusieurs mains courantes à partir des nez de marche.",
+    "icon": "handrail"
+  },
+  {
+    "label": "Écuyers",
+    "command": "ECUILLERS_APERCU",
+    "file": "JHR_Ecuillers_Apercu.lsp",
+    "description": "Poser les écuyers sur une main courante avec ou sans limites.",
+    "icon": "bracket",
+    "aliases": ["JHR_ECUILLERS_APERCU"]
+  },
+  {
+    "command": "ECUILLERS",
+    "file": "JHR_Repartition_Ecuillers.lsp",
+    "description": "Lancer la commande Écuyers sans aperçu natif.",
+    "aliases": ["JHR_ECUILLERS"]
+  },
+  {
+    "command": "JHR_ECUYERS_MAIN_COURANTE",
+    "file": "JHR_Main_Courante_Ecuyers.lsp",
+    "description": "Poser des écuyers sous une main courante à partir de sa sous-face."
+  }
+]
