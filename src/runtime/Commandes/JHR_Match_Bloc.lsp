@@ -1,0 +1,118 @@
+;;; JHR_MATCHBLOC - copy dynamic settings between references of the same family.
+;;; Loading registers the command only; no drawing changes.
+(vl-load-com)
+(defun jmb:family (object)
+ (strcase (if (vlax-property-available-p object 'EffectiveName)
+  (vla-get-EffectiveName object) (vla-get-Name object))))
+(defun jmb:plain (value)
+ (cond ((= (type value) 'VARIANT) (jmb:plain (vlax-variant-value value)))
+       ((= (type value) 'SAFEARRAY) (mapcar 'jmb:plain (vlax-safearray->list value)))
+       (T value)))
+(defun jmb:properties (object / counts output property name occurrence key)
+ (foreach property (vlax-invoke object 'GetDynamicBlockProperties)
+  (setq name (strcase (vla-get-PropertyName property))
+        occurrence (if (assoc name counts) (cdr (assoc name counts)) 0)
+        key (list name occurrence))
+  (setq counts (cons (cons name (1+ occurrence)) counts)
+        output (cons (cons key property) output)))
+ (reverse output))
+(defun jmb:settings (object / output entry property)
+ (foreach entry (jmb:properties object)
+  (setq property (cdr entry))
+  (if (= (vla-get-ReadOnly property) :vlax-false)
+   (setq output (cons (list (car entry) (vla-get-PropertyName property)
+                      (vla-get-Value property)) output))))
+ (reverse output))
+(defun jmb:differs (property value)
+ (not (equal (jmb:plain (vla-get-Value property)) (jmb:plain value) 1e-9)))
+(defun jmb:differences (object settings / properties entry property output)
+ (setq properties (jmb:properties object))
+ (foreach entry settings
+  (setq property (cdr (assoc (car entry) properties)))
+  (if (or (not property) (= (vla-get-ReadOnly property) :vlax-true)
+          (jmb:differs property (caddr entry)))
+   (setq output (cons entry output))))
+ (reverse output))
+(defun jmb:enumerated (property / values)
+ (setq values (vl-catch-all-apply 'vla-get-AllowedValues (list property)))
+ (if (not (vl-catch-all-error-p values))
+  (progn (setq values (vl-catch-all-apply 'jmb:plain (list values)))
+   (if (not (vl-catch-all-error-p values)) values))))
+(defun jmb:apply (object settings / pass phase entry property properties result attempted)
+ ;; Enumerated visibility/lookup settings first. One bounded second pass handles
+ ;; dependent parameters reset by a lookup. Readback catches silent COM refusals.
+ (repeat 2
+  (foreach phase '(T nil)
+   (foreach entry settings
+    (setq properties (jmb:properties object) property (cdr (assoc (car entry) properties)))
+    (if (and property (= (vla-get-ReadOnly property) :vlax-false)
+             (eq (if (jmb:enumerated property) T nil) phase)
+             (jmb:differs property (caddr entry)))
+     (progn
+      (setq attempted T)
+      (vl-catch-all-apply 'vla-put-Value (list property (caddr entry))))))))
+ (if attempted (vla-Update object))
+ (jmb:differences object settings))
+(defun c:JHR_MATCHBLOC (/ *error* doc pick source family settings selection index entity object
+                         plans entry same ignored locked updated failed pending result undo-open layer)
+ (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))
+       same 0 ignored 0 locked 0 updated 0 failed 0)
+ (defun *error* (message)
+  (if undo-open (vl-catch-all-apply 'vla-EndUndoMark (list doc)))
+  (if (and message (not (wcmatch (strcase message) "*CANCEL*,*QUIT*,*BREAK*")))
+   (princ (strcat "\nCorrespondance des blocs interrompue : " message)))
+  (princ))
+ (setq pick (entsel "\nChoisir le bloc dynamique modele : "))
+ (cond
+  ((not pick) (princ))
+  ((/= (cdr (assoc 0 (entget (car pick)))) "INSERT")
+   (princ "\nSelectionner une reference de bloc."))
+  (T
+   (setq source (vlax-ename->vla-object (car pick)))
+   (if (/= (vla-get-IsDynamicBlock source) :vlax-true)
+    (princ "\nLe bloc modele ne possede pas de parametres dynamiques.")
+    (progn
+     (setq family (jmb:family source) settings (jmb:settings source))
+     (if (not settings)
+      (princ "\nAucun parametre dynamique modifiable dans ce bloc.")
+      (progn
+       (princ "\nSelectionner les blocs destinataires, puis Entree : ")
+       (setq selection (ssget (list '(0 . "INSERT") (cons 410 (getvar "CTAB")))) index 0)
+       (if selection
+        (progn
+         ;; Read and compare first. Identical instances trigger no write/update.
+         (repeat (sslength selection)
+          (setq entity (ssname selection index) object (vlax-ename->vla-object entity) index (1+ index))
+          (cond
+           ((equal entity (car pick)))
+           ((or (/= (vla-get-IsDynamicBlock object) :vlax-true)
+                (/= (jmb:family object) family)) (setq ignored (1+ ignored)))
+           ((= (vla-get-Lock (vla-Item (vla-get-Layers doc) (vla-get-Layer object))) :vlax-true)
+            (setq locked (1+ locked)))
+           ((not (jmb:differences object settings)) (setq same (1+ same)))
+           (T (setq plans (cons object plans)))))
+         (if plans
+          (if (= 0 (logand (getvar "UNDOCTL") 1))
+           (princ "\nActiver ANNULER avant de modifier les blocs ; aucune modification effectuee.")
+           (progn
+            (vla-StartUndoMark doc) (setq undo-open T)
+            (foreach object (reverse plans)
+             (setq result (vl-catch-all-apply 'jmb:apply (list object settings)))
+             (if (or (vl-catch-all-error-p result) result)
+              (progn
+               (setq failed (1+ failed))
+               (princ (strcat "\nBloc " (vla-get-Handle object) " : correspondance incomplete"))
+               (if (vl-catch-all-error-p result)
+                (princ (strcat " - " (vl-catch-all-error-message result)))
+                (foreach pending result (princ (strcat " / " (cadr pending))))))
+              (setq updated (1+ updated))))
+            (vla-EndUndoMark doc) (setq undo-open nil))))
+         (princ (strcat "\n" (itoa updated) " bloc(s) mis a jour ; " (itoa same)
+          " deja identique(s) ; " (itoa ignored) " autre(s) famille(s) ignoree(s) ; "
+          (itoa locked) " verrouille(s) ignore(s) ; " (itoa failed) " incomplet(s)."))))))))))
+ (princ))
+(princ "\nJHR_MATCHBLOC : bloc modele, puis blocs destinataires de la meme famille.")
+(princ)
+
+(defun c:JHR_CORE_PROP () (c:JHR_MATCHBLOC))
+(princ)

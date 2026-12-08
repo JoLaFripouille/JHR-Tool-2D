@@ -4,21 +4,21 @@
     "command": "JHR_CREMAILLERE",
     "file": "JHR_Cremaillere.lsp",
     "description": "Tracer les marches, les volées béton et leurs paliers.",
-    "icon": "stairs"
+    "icon": "CREMAILLERE"
   },
   {
     "label": "Main courante",
     "command": "JHR_MAIN_COURANTE",
     "file": "JHR_Main_Courante.lsp",
     "description": "Tracer une ou plusieurs mains courantes à partir des nez de marche.",
-    "icon": "handrail"
+    "icon": "MAINCOURANTE"
   },
   {
     "label": "Écuyers",
     "command": "ECUILLERS_APERCU",
     "file": "JHR_Ecuillers_Apercu.lsp",
     "description": "Poser les écuyers sur une main courante avec ou sans limites.",
-    "icon": "bracket",
+    "icon": "ECUILLERS",
     "aliases": ["JHR_ECUILLERS_APERCU"]
   },
   {

@@ -15,11 +15,16 @@ foreach ($component in $manifest.ApplicationPackage.Components.ComponentEntry) {
 }
 $windows = Join-Path $root 'Contents/Windows'
 $dlls = @(Get-ChildItem -LiteralPath $windows -File -Filter '*.dll' | Select-Object -ExpandProperty Name)
-$expected = @('Jhr.Tool2D.dll', 'JhrEcuillersPreviewPrototype.dll')
+$expected = @('Jhr.Tool2D.dll', 'Jhr.Tool2D.MasqueTraitsCaches.dll', 'Jhr.Tool2D.Isolant.dll', 'Jhr.Tool2D.Pagination.dll', 'JhrEcuillersPreviewPrototype.dll')
 if (@(Compare-Object ($dlls | Sort-Object) ($expected | Sort-Object)).Count -ne 0) {
     throw 'Le paquet contient un binaire manquant ou inattendu.'
 }
-$scripts = Get-ChildItem -LiteralPath (Join-Path $root 'Contents/Lisp') -File -Filter '*.lsp'
+$runtimeFolder = Join-Path $root 'Contents/Runtime'
+if (-not (Test-Path -LiteralPath (Join-Path $runtimeFolder 'tools.lsp') -PathType Leaf)) {
+    throw 'Le repartiteur du ruban manque dans le paquet.'
+}
+$scriptFolders = @((Join-Path $root 'Contents/Lisp'), $runtimeFolder)
+$scripts = Get-ChildItem -LiteralPath $scriptFolders -Recurse -File -Include '*.lsp', '*.dcl'
 $absolute = $scripts | Select-String -Pattern '(?i)OneDrive|[A-Z]:[/\\](Users|Program Files)'
 if ($absolute) { throw "Path local dans le paquet : $($absolute[0].Path)." }
 $manifestCommands = @(Get-Content -LiteralPath (Join-Path $root 'Contents/commands.json') -Raw | ConvertFrom-Json)

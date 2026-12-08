@@ -51,6 +51,7 @@ en.FixedDestination=Setup must use the Autodesk plug-ins folder under Program Fi
 [Files]
 Source: "{#BundleSource}\Contents\*"; DestDir: "{app}\Contents"; Flags: ignoreversion recursesubdirs
 Source: "{#BundleSource}\PackageContents.xml"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]
 const

@@ -1,0 +1,33 @@
+;;; Optional bounded file diagnostics. Loading defines functions only.
+;;; No drawing, dialog, command, system-variable or save mutation.
+(defun e2dd:_text (value limit / result)
+  (setq result (vl-prin1-to-string value))
+  (if (> (strlen result) limit) (strcat (substr result 1 limit) "...") result))
+(defun e2dd:_write (mode line / handle result)
+  (setq handle (open *e2dd:path* mode))
+  (if handle
+    (progn
+      (setq result (vl-catch-all-apply 'write-line (list line handle)))
+      (vl-catch-all-apply 'close (list handle))
+      (not (vl-catch-all-error-p result)))))
+(defun e2dd:_log (stage data / now elapsed line)
+  (if (and *e2dd:path* (numberp *e2dd:count*) (< *e2dd:count* 200))
+    (progn
+      (setq now (getvar "MILLISECS") elapsed (max 0 (- now *e2dd:start*))
+        *e2dd:count* (1+ *e2dd:count*)
+        line (strcat (itoa *e2dd:count*) " | ms=" (itoa elapsed)
+          " | " (e2dd:_text stage 80) " | " (e2dd:_text data 512)))
+      (e2dd:_write "a" line))))
+(defun e2dd:log (stage data / result)
+  (setq result (vl-catch-all-apply 'e2dd:_log (list stage data)))
+  (if (vl-catch-all-error-p result) nil result))
+(defun e2dd:_begin (drawingpath / stamp)
+  (setq *e2dd:path* nil *e2dd:count* 0 *e2dd:start* (getvar "MILLISECS")
+    stamp (vl-string-translate "." "_" (rtos (getvar "CDATE") 2 6))
+    *e2dd:path* (vl-filename-mktemp (strcat "JHR_ESC2D_" stamp "_") (getvar "TEMPPREFIX") ".log"))
+  (if (e2dd:_write "w" "JHR_ESC2D diagnostic | max 200 events | elapsed milliseconds")
+    (progn (e2dd:log "begin" (list (cons 'drawing drawingpath) (cons 'cdate stamp))) *e2dd:path*)
+    (progn (setq *e2dd:path* nil) nil)))
+(defun e2dd:begin (drawingpath / result)
+  (setq result (vl-catch-all-apply 'e2dd:_begin (list drawingpath)))
+  (if (vl-catch-all-error-p result) (progn (setq *e2dd:path* nil) nil) result))

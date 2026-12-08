@@ -7,10 +7,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $source = Join-Path $project 'src'
+$runtimeSource = Join-Path $source 'runtime'
 $manifest = Join-Path $project 'packaging/PackageContents.xml'
 $commandsFile = Join-Path $source 'commands.json'
 $commands = @(Get-Content -LiteralPath $commandsFile -Raw | ConvertFrom-Json)
 $utf8 = [Text.UTF8Encoding]::new($false)
+$dispatcher = Join-Path $runtimeSource 'tools.lsp'
+if (-not (Test-Path -LiteralPath $dispatcher -PathType Leaf)) {
+    throw "Repartiteur du ruban introuvable dans $runtimeSource."
+}
 $lispModules = @{}
 foreach ($module in (Get-ChildItem -LiteralPath (Join-Path $source 'lisp') -Recurse -File -Filter '*.lsp')) {
     if ($lispModules.ContainsKey($module.Name)) { throw "Nom de module AutoLISP en double : $($module.Name)." }
@@ -48,6 +53,7 @@ foreach ($folder in @($lisp, $binaries, $compiled, $dist)) {
 }
 Copy-Item -LiteralPath $manifest -Destination (Join-Path $stage 'PackageContents.xml')
 Copy-Item -LiteralPath $commandsFile -Destination (Join-Path $contents 'commands.json')
+Copy-Item -LiteralPath $runtimeSource -Destination (Join-Path $contents 'Runtime') -Recurse
 foreach ($module in $lispModules.Values) {
     Copy-Item -LiteralPath $module -Destination $lisp
 }
@@ -67,6 +73,9 @@ $autoload.Add('(princ)')
 
 $projects = @(
     @{ Project = 'ribbon/Jhr.Tool2D.csproj'; Output = 'Jhr.Tool2D.dll'; Name = 'ribbon' },
+    @{ Project = 'masque-traits-caches/Jhr.Tool2D.MasqueTraitsCaches.csproj'; Output = 'Jhr.Tool2D.MasqueTraitsCaches.dll'; Name = 'masque-traits-caches' },
+    @{ Project = 'insulation/Jhr.Tool2D.Isolant.csproj'; Output = 'Jhr.Tool2D.Isolant.dll'; Name = 'insulation' },
+    @{ Project = 'pagination/Jhr.Tool2D.Pagination.csproj'; Output = 'Jhr.Tool2D.Pagination.dll'; Name = 'pagination' },
     @{ Project = 'apercu-ecuyers/JhrEcuillersPreview.csproj'; Output = 'JhrEcuillersPreviewPrototype.dll'; Name = 'apercu-ecuyers' }
 )
 foreach ($entry in $projects) {

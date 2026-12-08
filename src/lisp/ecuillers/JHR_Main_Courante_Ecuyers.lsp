@@ -32,56 +32,55 @@
                   distance-along (+ distance-along entraxe)))
           (reverse points))))))
 
-(defun jhr-maincourante:placer-ecuyers (settings p1 p2 / source points donnee origine fin point avant copie issue entites maximum dx dy orientation horizontal cible)
-  (if settings
-    (progn
-      (setq source (car settings)
-            points (jhr-maincourante:positions-ecuyers p1 p2 (cadr settings))
-            donnee (entget source)
-            maximum (if (caddr settings) (caddr settings) 0.0)
-            dx (- (car p2) (car p1))
-            dy (- (cadr p2) (cadr p1))
-            orientation (if (< dx 0.0) -1.0 1.0))
-      (cond
-        ((not donnee)
-         (princ "\nLe bloc modele des ecuyers n'est plus disponible."))
-        ((/= 0 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" (cdr (assoc 8 donnee)))))))
-         (princ "\nLe calque du bloc modele des ecuyers est verrouille."))
-        ((and points (> maximum 0.0) (> (- (distance p1 (car points)) maximum) 1e-8))
-         (princ "\nLe retrait maximal des ecuyers est incompatible avec cet entraxe sur la volee."))
-        (points
-         (setq origine (trans (cdr (assoc 10 donnee)) source 1)
-               fin (if (= 0 (getvar "COPYMODE")) (list "")))
-         (foreach point points
-           (if (not issue)
+(defun jhr-maincourante:copier-ecuyers (source placements / donnee origine fin avant copie issue
+    entites emplacement point direction cible)
+  (setq donnee (entget source))
+  (cond
+    ((not donnee) (princ "\nLe bloc modele des ecuyers n'est plus disponible."))
+    ((/= 0 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" (cdr (assoc 8 donnee)))))))
+     (princ "\nLe calque du bloc modele des ecuyers est verrouille."))
+    (placements
+     (setq origine (trans (cdr (assoc 10 donnee)) source 1)
+           fin (if (= 0 (getvar "COPYMODE")) (list "")))
+     (foreach emplacement placements
+       (if (not issue)
+         (progn
+           (setq point (car emplacement) direction (cadr emplacement) avant (entlast)
+                 copie (vl-catch-all-apply 'command-s
+                         (append (list "_.COPY" source "" "_non" origine "_non" point) fin)))
+           (if (and (not (equal avant (entlast)))
+                    (equal (cdr (assoc 0 (entget (entlast)))) "INSERT"))
+             (setq entites (cons (entlast) entites))
+             (setq issue T))
+           (if (vl-catch-all-error-p copie) (setq issue T))
+           (if (and (not issue) (not (equal (cadr direction) 0.0 1e-8)))
              (progn
-               ;; COPIER conserve l'etat dynamique et les attributs de la reference.
-               (setq avant (entlast)
+               (setq cible (mapcar '+ point direction)
                      copie (vl-catch-all-apply 'command-s
-                             (append (list "_.COPY" source "" "_non" origine "_non" point) fin)))
-               (if (and (not (equal avant (entlast)))
-                        (equal (cdr (assoc 0 (entget (entlast)))) "INSERT"))
-                 (setq entites (cons (entlast) entites))
-                 (setq issue T))
-               (if (vl-catch-all-error-p copie) (setq issue T))
-               (if (and (not issue) (not (equal dy 0.0 1e-8)))
-                 (progn
-                   ;; Les deux directions de reference sont des points UCS, sans conversion d'angle.
-                   (setq horizontal (list (+ (car point) 1.0) (cadr point) (caddr point))
-                         cible (list (+ (car point) (* orientation dx)) (+ (cadr point) (* orientation dy)) (caddr point))
-                         copie (vl-catch-all-apply 'command-s
-                                 (list "_.ROTATE" (car entites) "" "_non" point "_Reference"
-                                       "_non" point "_non" horizontal "_Points" "_non" point "_non" cible)))
-                   (if (vl-catch-all-error-p copie) (setq issue T)))))))
-         (if issue
-           (progn
-             (foreach copie entites (entdel copie))
-             (princ "\nAutoCAD n'a pas pu positionner et orienter les ecuyers.")
-             (setq entites nil)))))))
+                             (list "_.ROTATE" (car entites) "" "_non" point "_Reference"
+                                   "_non" point "_non" (list (+ (car point) 1.0) (cadr point) (caddr point))
+                                   "_Points" "_non" point "_non" cible)))
+               (if (vl-catch-all-error-p copie) (setq issue T)))))))
+     (if issue
+       (progn
+         (foreach copie entites (entdel copie))
+         (princ "\nAutoCAD n'a pas pu positionner et orienter les ecuyers.")
+         (setq entites nil)))))
   (reverse entites))
 
+(defun jhr-maincourante:placer-ecuyers (settings p1 p2 / points maximum direction)
+  (if settings
+    (progn
+      (setq points (jhr-maincourante:positions-ecuyers p1 p2 (cadr settings))
+            maximum (if (caddr settings) (caddr settings) 0.0)
+            direction (if (< (car p2) (car p1)) (mapcar '- p1 p2) (mapcar '- p2 p1)))
+      (if (and points (> maximum 0.0) (> (- (distance p1 (car points)) maximum) 1e-8))
+        (progn (princ "\nLe retrait maximal des ecuyers est incompatible avec cet entraxe sur la volee.") nil)
+        (jhr-maincourante:copier-ecuyers (car settings)
+          (mapcar '(lambda (p) (list p direction)) points))))))
+
 ;;; Les points et limites des commandes sont exprimes dans le SCU courant.
-(defun jhr-maincourante:segments-ecuyers (ent / data hauteur sommets resultat code point bulge reste)
+(defun jhr-maincourante:segments-contour-ecuyers (ent reference origine / data hauteur sommets resultat code point bulge reste)
   (setq data (entget ent))
   (cond
     ((equal (cdr (assoc 0 data)) "LINE")
@@ -92,7 +91,12 @@
        (cond
          ((= (car code) 10)
           (if point (setq sommets (cons (list point bulge) sommets)))
-          (setq point (trans (list (cadr code) (caddr code) hauteur) ent 1) bulge 0.0))
+          (setq point (list (cadr code) (caddr code) hauteur)
+                point (if reference
+                        (jhr-maincourante:point-bloc
+                          (trans point (cdr (assoc 210 data)) 0) reference origine)
+                        (trans point ent 1))
+                bulge 0.0))
          ((= (car code) 42) (setq bulge (cdr code)))))
      (if point
        (progn
@@ -105,14 +109,17 @@
                  reste (cdr reste)))
          (reverse resultat))))))
 
+(defun jhr-maincourante:segments-ecuyers (ent)
+  (jhr-maincourante:segments-contour-ecuyers ent nil nil))
+
 (defun jhr-maincourante:point-rampant (bord x / a b t-local)
   (setq a (car bord) b (cadr bord) t-local (/ (- x (car a)) (- (car b) (car a))))
   (mapcar '(lambda (u v) (+ u (* t-local (- v u)))) a b))
 
-(defun jhr-maincourante:dessous-ecuyers (ent / data droits reste segment a b pente meilleure score
+(defun jhr-maincourante:dessous-contour-ecuyers (ent reference origine / data droits reste segment a b pente meilleure score
     autre pente-autre xg xd test y ya)
   (setq data (entget ent))
-  (foreach segment (jhr-maincourante:segments-ecuyers ent)
+  (foreach segment (jhr-maincourante:segments-contour-ecuyers ent reference origine)
     (setq a (car segment) b (cadr segment))
     (if (and (equal (caddr segment) 0.0 1e-8)
              (equal (caddr a) (caddr b) 1e-7)
@@ -143,22 +150,56 @@
        (setq reste (cdr reste)))
      meilleure)))
 
-(defun jhr-maincourante:abscisse-verticale (choix / segment a b p axe ratio distance2 meilleur borne)
-  (setq p (cadr choix))
-  (foreach segment (jhr-maincourante:segments-ecuyers (car choix))
-    (setq a (car segment) b (cadr segment) axe (mapcar '- b a))
-    (if (> (distance a b) 1e-7)
-      (progn
-        (setq ratio (/ (apply '+ (mapcar '* (mapcar '- p a) axe)) (apply '+ (mapcar '* axe axe)))
-              ratio (max 0.0 (min 1.0 ratio))
-              distance2 (distance p (mapcar '(lambda (origine d) (+ origine (* ratio d))) a axe)))
-        (if (or (null meilleur) (< distance2 meilleur))
-          (setq meilleur distance2
-                borne (if (and (equal (caddr segment) 0.0 1e-8)
-                                (equal (car a) (car b) 1e-7)
-                                (equal (caddr a) (caddr b) 1e-7)
-                                (not (equal (cadr a) (cadr b) 1e-7)))
-                        (car a)))))))
+(defun jhr-maincourante:dessous-bloc-ecuyers (reference / nom def chemin ent donnees bord meilleur)
+  (setq nom (cdr (assoc 2 (entget reference))))
+  (if (and nom (wcmatch (strcase nom) "JHR_MAIN_COURANTE_VOLEE_*")
+           (setq def (tblsearch "BLOCK" nom))
+           (or (member "JHR-MAINCOURANTE:POINT-BLOC" (atoms-family 1))
+               (and (setq chemin (findfile "JHR_Main_Courante.lsp"))
+                    (progn (load chemin)
+                           (member "JHR-MAINCOURANTE:POINT-BLOC" (atoms-family 1))))))
+    (progn
+      (setq ent (cdr (assoc -2 def)))
+      (while (and ent (setq donnees (entget ent))
+                  (not (equal (cdr (assoc 0 donnees)) "ENDBLK")))
+        (if (and (equal (cdr (assoc 0 donnees)) "LWPOLYLINE")
+                 (setq bord (jhr-maincourante:dessous-contour-ecuyers ent reference
+                              (cdr (assoc 10 def))))
+                 (or (null meilleur)
+                     (> (distance (car bord) (cadr bord))
+                        (distance (car meilleur) (cadr meilleur)))))
+          (setq meilleur bord))
+        (setq ent (entnext ent)))))
+  meilleur)
+
+(defun jhr-maincourante:dessous-ecuyers (ent)
+  (if (equal (cdr (assoc 0 (entget ent))) "INSERT")
+    (jhr-maincourante:dessous-bloc-ecuyers ent)
+    (jhr-maincourante:dessous-contour-ecuyers ent nil nil)))
+
+(defun jhr-maincourante:abscisse-verticale (choix / data segment a b p axe ratio distance2 meilleur borne)
+  (setq data (entget (car choix)))
+  (if (equal (cdr (assoc 0 data)) "XLINE")
+    (progn
+      (setq axe (trans (cdr (assoc 11 data)) 0 1 T))
+      (if (and (equal (car axe) 0.0 1e-7) (equal (caddr axe) 0.0 1e-7))
+        (setq borne (car (trans (cdr (assoc 10 data)) 0 1)))))
+    (progn
+      (setq p (cadr choix))
+      (foreach segment (jhr-maincourante:segments-ecuyers (car choix))
+        (setq a (car segment) b (cadr segment) axe (mapcar '- b a))
+        (if (> (distance a b) 1e-7)
+          (progn
+            (setq ratio (/ (apply '+ (mapcar '* (mapcar '- p a) axe)) (apply '+ (mapcar '* axe axe)))
+                  ratio (max 0.0 (min 1.0 ratio))
+                  distance2 (distance p (mapcar '(lambda (origine d) (+ origine (* ratio d))) a axe)))
+            (if (or (null meilleur) (< distance2 meilleur))
+              (setq meilleur distance2
+                    borne (if (and (equal (caddr segment) 0.0 1e-8)
+                                    (equal (car a) (car b) 1e-7)
+                                    (equal (caddr a) (caddr b) 1e-7)
+                                    (not (equal (cadr a) (cadr b) 1e-7)))
+                            (car a)))))))))
   borne)
 
 (defun jhr-maincourante:limiter-ecuyers (bord x1 x2 / gauche droite)
@@ -167,12 +208,12 @@
     (list (jhr-maincourante:point-rampant bord gauche)
           (jhr-maincourante:point-rampant bord droite))))
 
-(defun jhr-maincourante:bornes-ecuyers (/ premiere seconde x1 x2 cote)
+(defun jhr-maincourante:lire-bornes-ecuyers (premiere / seconde x1 x2 cote)
   ;; Les abscisses nil laissent libre le cote correspondant.
   (cond
-    ((not (setq premiere (entsel "\nChoisir une limite verticale <Tout le rampant> : "))) (list nil nil))
+    ((not premiere) (list nil nil))
     ((not (setq x1 (jhr-maincourante:abscisse-verticale premiere)))
-     (princ "\nChoisir une ligne ou un segment droit et vertical.") nil)
+     (princ "\nChoisir une droite, une ligne ou un segment de polyligne vertical.") nil)
     ((setq seconde (entsel "\nChoisir la seconde limite verticale <Une seule limite> : "))
      (if (and (setq x2 (jhr-maincourante:abscisse-verticale seconde)) (not (equal x1 x2 1e-7)))
        (list (min x1 x2) (max x1 x2))
@@ -181,6 +222,109 @@
      (initget 1 "Gauche Droite")
      (setq cote (getkword "\nCote a conserver [Gauche/Droite] : "))
      (if (equal cote "Gauche") (list nil x1) (list x1 nil)))))
+
+(defun jhr-maincourante:bornes-ecuyers ()
+  (jhr-maincourante:lire-bornes-ecuyers
+    (entsel "\nChoisir une limite verticale <Tout le rampant> : ")))
+
+(defun jhr-maincourante:configurer-ecuyers (precedent / choix source entraxe bornes retraits defauts gauche droite)
+  (setq choix (entsel "\nSelectionner le bloc modele d'ecuyer <Sans ecuyers> : "))
+  (cond
+    ((not choix) 'Sans)
+    ((or (not (equal (cdr (assoc 0 (entget (car choix)))) "INSERT"))
+         (member (car choix) jhr-maincourante:apercu))
+     (princ "\nSelectionner le bloc modele, hors de l'apercu.") nil)
+    (T
+     (setq source (car choix))
+     (initget 70)
+     (setq entraxe (getdist "\nEntraxe maximal le long de la sous-face <800 mm> : "))
+     (initget "Limites Sans")
+     (setq bornes
+        (if (equal (getkword "\nZone de pose [Limites/Sans] <Sans> : ") "Limites")
+          (if (setq choix (entsel "\nCliquer la premiere limite verticale : "))
+            (jhr-maincourante:lire-bornes-ecuyers choix))
+          (list nil nil)))
+     (if bornes
+       (progn
+         (setq defauts (cadddr precedent))
+         (if (not (car bornes))
+           (progn
+             (setq gauche (if (car defauts) (car defauts) 150.0))
+             (initget 68)
+             (if (setq choix (getdist (strcat "\nRetrait au bout gauche <" (rtos gauche 2 2) " mm> : ")))
+               (setq gauche choix))))
+         (if (not (cadr bornes))
+           (progn
+             (setq droite (if (cadr defauts) (cadr defauts) 150.0))
+             (initget 68)
+             (if (setq choix (getdist (strcat "\nRetrait au bout droit <" (rtos droite 2 2) " mm> : ")))
+               (setq droite choix))))
+         (if (or gauche droite) (setq retraits (list gauche droite)))
+         (list source (if entraxe entraxe 800.0) bornes retraits))))))
+
+(defun jhr-maincourante:poser-ecuyers-configures (reglages p1 p2 / bord bornes zone longueur maximum intervalles)
+  (setq bord (if (< (car p1) (car p2)) (list p1 p2) (list p2 p1))
+        bornes (caddr reglages)
+        zone (jhr-maincourante:limiter-ecuyers bord
+               (if (car bornes) (car bornes) (caar bord))
+               (if (cadr bornes) (cadr bornes) (caadr bord))))
+  (if zone
+    (progn
+      (setq longueur (distance (car zone) (cadr zone))
+            maximum (cadr reglages)
+            intervalles (fix (/ longueur maximum)))
+      (if (> longueur (* intervalles maximum)) (setq intervalles (1+ intervalles)))
+      (jhr-maincourante:placer-ecuyers (list (car reglages) (/ longueur intervalles) 0.0)
+        (car zone) (cadr zone)))
+    'HorsZone))
+
+(defun jhr-maincourante:distance-a-abscisse (courbe x minimum maximum / milieu p)
+  ;; La sous-face de la main courante est continue et croissante en X.
+  (repeat 44
+    (setq milieu (* 0.5 (+ minimum maximum))
+          p (trans (vlax-curve-getPointAtDist courbe milieu) 0 1))
+    (if (< (car p) x) (setq minimum milieu) (setq maximum milieu)))
+  (* 0.5 (+ minimum maximum)))
+
+(defun jhr-maincourante:positions-sous-face (courbe reglages raccord-gauche raccord-droite
+    / bornes retraits total x0 x1 debut fin utile nombre pas i distance-along p deriv placements)
+  (setq bornes (caddr reglages) retraits (cadddr reglages)
+        total (vlax-curve-getDistAtParam courbe (vlax-curve-getEndParam courbe))
+        x0 (car (trans (vlax-curve-getStartPoint courbe) 0 1))
+        x1 (car (trans (vlax-curve-getEndPoint courbe) 0 1)))
+  (if (or (and (car bornes) (> (car bornes) x1))
+          (and (cadr bornes) (< (cadr bornes) x0)))
+    'HorsZone
+    (progn
+      (setq debut (if (and (car bornes) (> (car bornes) x0))
+                    (jhr-maincourante:distance-a-abscisse courbe (car bornes) 0.0 total)
+                    (if (and (not raccord-gauche) (car retraits)) (car retraits) 0.0))
+            fin (if (and (cadr bornes) (< (cadr bornes) x1))
+                  (jhr-maincourante:distance-a-abscisse courbe (cadr bornes) 0.0 total)
+                  (- total (if (and (not raccord-droite) (cadr retraits)) (cadr retraits) 0.0)))
+            utile (- fin debut))
+      (cond
+        ((< utile -1e-7) 'HorsZone)
+        (T
+         (setq utile (max utile 0.0) nombre (fix (/ utile (cadr reglages))))
+         (if (> utile (+ (* nombre (cadr reglages)) 1e-8)) (setq nombre (1+ nombre)))
+         (if (> nombre 9999)
+           (progn (princ "\nTrop d'ecuyers : verifier l'entraxe et les unites.") nil)
+           (progn
+             (setq pas (if (> nombre 0) (/ utile nombre) 0.0) i 0)
+             (repeat (1+ nombre)
+               (setq distance-along (max 0.0 (min total (+ debut (* i pas))))
+                     p (trans (vlax-curve-getPointAtDist courbe distance-along) 0 1)
+                     deriv (trans (vlax-curve-getFirstDeriv courbe
+                                    (vlax-curve-getParamAtDist courbe distance-along)) 0 1 T)
+                     placements (cons (list p deriv) placements) i (1+ i)))
+             (reverse placements))))))))
+
+(defun jhr-maincourante:poser-ecuyers-sous-face (reglages courbe raccord-gauche raccord-droite / positions)
+  (vl-load-com)
+  (setq positions (jhr-maincourante:positions-sous-face courbe reglages raccord-gauche raccord-droite))
+  (if (eq positions 'HorsZone) positions
+    (jhr-maincourante:copier-ecuyers (car reglages) positions)))
 
 (defun jhr-maincourante:poser-ecuyers-sur (ent / *error* bord bornes reglages groupe copies)
   (defun *error* (message)
@@ -205,7 +349,7 @@
   copies)
 
 (defun c:JHR_ECUYERS_MAIN_COURANTE (/ choix)
-  (if (setq choix (entsel "\nChoisir le contour ferme ou la ligne inclinee de la main courante : "))
+  (if (setq choix (entsel "\nChoisir le bloc de volee, le contour ferme ou la ligne inclinee de la main courante : "))
     (jhr-maincourante:poser-ecuyers-sur (car choix)))
   (princ))
 

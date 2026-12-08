@@ -178,11 +178,13 @@
          (progn (load chemin) (member "JHR-MAINCOURANTE:POSER-ECUYERS-SUR" (atoms-family 1))))))
 
 (defun jhec:selection (/ choix ent genre)
-  (if (setq choix (entsel "\nChoisir la main courante (contour ferme, ligne ou polyligne ouverte) : "))
+  (if (setq choix (entsel "\nChoisir la main courante (bloc de volee, contour ferme, ligne ou polyligne ouverte) : "))
     (progn
       (setq ent (car choix) genre (cdr (assoc 0 (entget ent))))
       (cond
         ((or (equal genre "LINE")
+             (and (equal genre "INSERT")
+                  (wcmatch (strcase (cdr (assoc 2 (entget ent)))) "JHR_MAIN_COURANTE_VOLEE_*"))
              (and (equal genre "LWPOLYLINE") (= 1 (logand 1 (cdr (assoc 70 (entget ent)))))))
          (if (jhec:charger-sous-face)
            (jhr-maincourante:poser-ecuyers-sur ent)

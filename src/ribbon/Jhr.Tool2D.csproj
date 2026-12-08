@@ -9,6 +9,10 @@
     <AutoCAD Condition="'$(AutoCAD)' == ''">$(ProgramFiles)/Autodesk/AutoCAD 2027</AutoCAD>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../icones/RibbonIcons.cs" Link="RibbonIcons.cs" />
+    <EmbeddedResource Include="../icones/trait-de-plan.json" LogicalName="Jhr.Tool2D.Icons.json" />
+    <EmbeddedResource Include="JonctionVisibilites2.dwg" LogicalName="Jhr.Tool2D.JonctionVisibilites2.dwg" />
+    <EmbeddedResource Include="JonctionVisibilites12.dwg" LogicalName="Jhr.Tool2D.JonctionVisibilites12.dwg" />
     <Reference Include="AcCoreMgd"><HintPath>$(AutoCAD)/accoremgd.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="AcDbMgd"><HintPath>$(AutoCAD)/acdbmgd.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="AcMgd"><HintPath>$(AutoCAD)/acmgd.dll</HintPath><Private>false</Private></Reference>

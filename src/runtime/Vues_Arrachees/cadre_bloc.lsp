@@ -1,0 +1,102 @@
+;;; Lecture geometrique pure d'un cadre de bloc evalue, sans acces au dessin.
+;;; rect = (xmin ymin xmax ymax), cutlines = (((x y z) (x y z)) ...), en local.
+;;; insert WCS, rotation en radians, scales = (sx sy sz). Axe cardinal en V1.
+(defun jvac:get (key data) (cdr (assoc key data)))
+(defun jvac:failure (reason) (list (cons 'ok nil) (cons 'reason reason)))
+(defun jvac:point-p (point)
+  (and (listp point) (>= (length point) 2)
+       (numberp (car point)) (numberp (cadr point))))
+(defun jvac:transform (point insertion co si scales / x y)
+  (setq x (* (car point) (car scales)) y (* (cadr point) (cadr scales)))
+  (list (+ (car insertion) (* co x) (- (* si y)))
+        (+ (cadr insertion) (* si x) (* co y))))
+(defun jvac:world-box (box insertion co si scales / points point xs ys)
+  (setq points (list (list (nth 0 box) (nth 1 box)) (list (nth 2 box) (nth 1 box))
+                     (list (nth 2 box) (nth 3 box)) (list (nth 0 box) (nth 3 box))))
+  (foreach point points
+    (setq point (jvac:transform point insertion co si scales)
+          xs (cons (car point) xs) ys (cons (cadr point) ys)))
+  (list (apply 'min xs) (apply 'min ys) (apply 'max xs) (apply 'max ys)))
+
+(defun jvac:from-geometry (rect cutlines insertion rotation scales
+    / reason line a b co si epsilon orientation this-orientation primary transverse
+      cut cuts ordered previous cuts-left keep-start boxes box world-axis)
+  (cond
+    ((not (and (listp rect) (= (length rect) 4)
+               (numberp (nth 0 rect)) (numberp (nth 1 rect))
+               (numberp (nth 2 rect)) (numberp (nth 3 rect))
+               (> (nth 2 rect) (nth 0 rect)) (> (nth 3 rect) (nth 1 rect))))
+      (setq reason "Le cadre doit etre un rectangle local non vide."))
+    ((not (and (listp cutlines) (>= (length cutlines) 2)
+               (<= (length cutlines) 38) (= 0 (rem (length cutlines) 2))))
+      (setq reason "Definir 2, 4, 6... traits de coupe, par paires (38 maximum)."))
+    ((not (jvac:point-p insertion)) (setq reason "Point d'insertion numerique requis."))
+    ((not (numberp rotation)) (setq reason "Angle du cadre invalide."))
+    ((not (and (jvac:point-p scales) (> (abs (car scales)) 1e-12)
+               (> (abs (cadr scales)) 1e-12)))
+      (setq reason "Les echelles X et Y du cadre doivent etre non nulles.")))
+  (if (not reason)
+    (progn
+      (setq co (cos rotation) si (sin rotation)
+            epsilon (* 1e-8 (max 1.0 (- (nth 2 rect) (nth 0 rect))
+                                          (- (nth 3 rect) (nth 1 rect)))))
+      (cond
+        ((and (< (abs si) 1e-8) (< (abs (- (abs co) 1.0)) 1e-8))
+          (setq co (if (> co 0.0) 1.0 -1.0) si 0.0))
+        ((and (< (abs co) 1e-8) (< (abs (- (abs si) 1.0)) 1e-8))
+          (setq si (if (> si 0.0) 1.0 -1.0) co 0.0))
+        (T (setq reason "Premiere version : rotation du cadre limitee a 0, 90, 180 ou 270 degres.")))))
+  (if (not reason)
+    (foreach line cutlines
+      (if (not reason)
+        (if (not (and (listp line) (= (length line) 2)
+                      (jvac:point-p (car line)) (jvac:point-p (cadr line))))
+          (setq reason "Un trait de coupe doit comporter deux points numeriques.")
+          (progn
+            (setq a (car line) b (cadr line) this-orientation nil)
+            (cond
+              ((and (<= (abs (- (car a) (car b))) epsilon)
+                    (> (abs (- (cadr a) (cadr b))) epsilon))
+                (setq this-orientation "Horizontal" primary 0 transverse 1))
+              ((and (<= (abs (- (cadr a) (cadr b))) epsilon)
+                    (> (abs (- (car a) (car b))) epsilon))
+                (setq this-orientation "Vertical" primary 1 transverse 0))
+              (T (setq reason "Les traits de coupe doivent etre droits et perpendiculaires au cadre.")))
+            (if (and (not reason) orientation (/= orientation this-orientation))
+              (setq reason "Tous les traits de coupe doivent avoir la meme orientation."))
+            (if (not reason)
+              (progn
+                (setq orientation this-orientation cut (/ (+ (nth primary a) (nth primary b)) 2.0))
+                (cond
+                  ((or (<= cut (+ (nth primary rect) epsilon))
+                       (>= cut (- (nth (+ primary 2) rect) epsilon)))
+                    (setq reason "Les limites de coupe doivent etre strictement a l'interieur du cadre."))
+                  ((or (> (min (nth transverse a) (nth transverse b)) (+ (nth transverse rect) epsilon))
+                       (< (max (nth transverse a) (nth transverse b)) (- (nth (+ transverse 2) rect) epsilon)))
+                    (setq reason "Chaque trait de coupe doit traverser toute la largeur du cadre."))
+                  (T (setq cuts (cons cut cuts)))))))))))
+  (if (not reason)
+    (progn
+      (setq ordered (vl-sort cuts '<))
+      (if (/= (length ordered) (length cuts)) (setq reason "Deux limites de coupe se confondent."))
+      (foreach cut ordered
+        (if (and previous (<= (- cut previous) epsilon))
+          (setq reason "Deux limites de coupe sont trop proches ou confondues."))
+        (setq previous cut))))
+  (if reason (jvac:failure reason)
+    (progn
+      (setq keep-start (nth primary rect) cuts-left ordered)
+      (while cuts-left
+        (setq box (if (= primary 0)
+                    (list keep-start (nth 1 rect) (car cuts-left) (nth 3 rect))
+                    (list (nth 0 rect) keep-start (nth 2 rect) (car cuts-left)))
+              boxes (cons (jvac:world-box box insertion co si scales) boxes)
+              keep-start (cadr cuts-left) cuts-left (cddr cuts-left)))
+      (setq box (if (= primary 0)
+                  (list keep-start (nth 1 rect) (nth 2 rect) (nth 3 rect))
+                  (list (nth 0 rect) keep-start (nth 2 rect) (nth 3 rect)))
+            boxes (cons (jvac:world-box box insertion co si scales) boxes)
+            world-axis (if (if (= primary 0) (/= co 0.0) (/= si 0.0)) "Horizontal" "Vertical"))
+      (list (cons 'ok T) (cons 'reason "") (cons 'boxes (reverse boxes))
+            (cons 'axis world-axis) (cons 'cuts ordered) (cons 'local-axis orientation)))))
+(princ)
